@@ -1,0 +1,26 @@
+[project]
+name = "subtitler"
+version = "0.1.0"
+description = "Accurate, short-segment subtitle generator for macOS Apple Silicon using MLX Whisper"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "mlx-whisper>=0.4.1",
+    "rich>=13.7.0",
+    "typer>=0.12.0",
+]
+
+[project.scripts]
+subtitler = "subtitler.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/subtitler"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
