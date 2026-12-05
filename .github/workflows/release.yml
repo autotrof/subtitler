@@ -1,0 +1,134 @@
+name: Build & Release CLI
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            os: macos-latest
+            py_arch: arm64
+            backend: mlx
+            archive: tar.gz
+          - target: linux-x64
+            os: ubuntu-latest
+            py_arch: x64
+            backend: whispercpp
+            archive: tar.gz
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            py_arch: arm64
+            backend: whispercpp
+            archive: tar.gz
+          - target: windows-x64
+            os: windows-latest
+            py_arch: x64
+            backend: whispercpp
+            archive: zip
+          - target: windows-arm64
+            os: windows-11-arm
+            py_arch: arm64
+            backend: whispercpp
+            archive: zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python (${{ matrix.py_arch }})
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.py_arch }}
+
+      - name: Install Linux build tools (if building from source)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake
+
+      - name: Install dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . pytest pyinstaller
+
+      - name: Run unit tests
+        run: pytest -v
+
+      - name: Build CLI binary (macOS MLX)
+        if: matrix.backend == 'mlx'
+        run: |
+          pyinstaller --noconfirm --clean --onefile --name subtitler \
+            --collect-all mlx \
+            --collect-all mlx_whisper \
+            --collect-submodules tiktoken_ext \
+            src/subtitler/__main__.py
+
+      - name: Build CLI binary (Linux / Windows whisper.cpp)
+        if: matrix.backend == 'whispercpp'
+        run: |
+          pyinstaller --noconfirm --clean --onefile --name subtitler \
+            --collect-all pywhispercpp \
+            src/subtitler/__main__.py
+
+      - name: Smoke test built binary (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          ./dist/subtitler --help
+          ./dist/subtitler --list-presets --list-models
+
+      - name: Smoke test built binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\dist\subtitler.exe --help
+          .\dist\subtitler.exe --list-presets --list-models
+
+      - name: Package archive (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p release
+          tar -czf release/subtitler-${{ matrix.target }}.tar.gz -C dist subtitler
+
+      - name: Package archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Compress-Archive -Path dist\subtitler.exe -DestinationPath release\subtitler-${{ matrix.target }}.zip -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: subtitler-${{ matrix.target }}
+          path: release/subtitler-${{ matrix.target }}.*
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/*

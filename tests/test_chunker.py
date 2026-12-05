@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from subtitler.chunker import chunk_words, sanitize_words
 from subtitler.exporter import render_srt, render_vtt
-from subtitler.models import PRESETS, ChunkConfig, WordTiming
+from subtitler.models import PRESETS, ChunkConfig, WordTiming, resolve_model_repo
+from subtitler.transcriber import _merge_whispercpp_tokens
 
 
 def test_stretched_first_word_clamped() -> None:
@@ -114,3 +117,23 @@ def test_comma_tag_question_not_stranded() -> None:
     cues = chunk_words(words, PRESETS["editor"])
     assert cues[0].text == "further away from each other, right?"
     assert cues[1].text == "It's expanding."
+
+
+def test_whispercpp_subword_token_merging_and_model_aliases() -> None:
+    segs = [
+        SimpleNamespace(text=" The", t0=0, t1=20, probability=0.95),
+        SimpleNamespace(text=" expan", t0=22, t1=45, probability=0.90),
+        SimpleNamespace(text="sion", t0=45, t1=70, probability=0.88),
+        SimpleNamespace(text=",", t0=70, t1=75, probability=0.92),
+        SimpleNamespace(text="[_BEG_]", t0=0, t1=0, probability=1.0),
+        SimpleNamespace(text=" works", t0=80, t1=120, probability=0.97),
+        SimpleNamespace(text=".", t0=120, t1=125, probability=0.99),
+    ]
+    merged = _merge_whispercpp_tokens(segs)
+    assert [(w.word, w.start, w.end) for w in merged] == [
+        ("The", 0.0, 0.2),
+        ("expansion,", 0.22, 0.75),
+        ("works.", 0.8, 1.25),
+    ]
+    assert resolve_model_repo("turbo", backend="mlx") == "mlx-community/whisper-large-v3-turbo"
+    assert resolve_model_repo("turbo", backend="whispercpp") == "large-v3-turbo"

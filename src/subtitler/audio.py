@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -13,11 +14,19 @@ def find_ffmpeg() -> str:
     ffmpeg_bin = shutil.which("ffmpeg")
     if ffmpeg_bin:
         return ffmpeg_bin
-    fallback = Path("/opt/homebrew/bin/ffmpeg")
-    if fallback.exists():
-        return str(fallback)
+
+    if sys.platform == "darwin":
+        for candidate in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"):
+            if Path(candidate).exists():
+                return candidate
+        hint = "brew install ffmpeg"
+    elif sys.platform == "win32":
+        hint = "winget install Gyan.FFmpeg"
+    else:
+        hint = "sudo apt install ffmpeg"
+
     raise AudioExtractionError(
-        "ffmpeg tidak ditemukan. Pastikan ffmpeg terinstall (misal: `brew install ffmpeg`)."
+        f"ffmpeg tidak ditemukan di PATH. Install dulu dengan: `{hint}`"
     )
 
 

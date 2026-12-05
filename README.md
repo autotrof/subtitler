@@ -1,12 +1,18 @@
-# Subtitler (macOS Apple Silicon CLI)
+# Subtitler (Cross-Platform CLI)
 
 CLI sederhana untuk membuat subtitle (`.srt`, `.vtt`, `.txt`) dari video atau audio dengan **akurasi tinggi** dan **potongan pendek yang mudah diedit** (tidak ada lagi blok subtitle 5–10 detik).
 
-Dioptimalkan khusus untuk **Apple Silicon (M1/M2/M3/M4)** menggunakan `mlx-whisper`.
+Otomatis memilih engine terbaik di tiap platform:
+- **macOS Apple Silicon (M1–M4):** `mlx-whisper` (akselerasi GPU Metal)
+- **Linux (x64, ARM64) & Windows (x64, ARM64):** `pywhispercpp` (`whisper.cpp` C++)
+
+> **Prasyarat:** Pastikan `ffmpeg` sudah terpasang di sistem (`brew install ffmpeg` di macOS, `sudo apt install ffmpeg` di Linux, atau `winget install Gyan.FFmpeg` di Windows).
+
+---
 
 ## Fitur Utama
 - **Word-Level Smart Chunker**: Mengambil timestamp per kata lalu memotong otomatis berdasarkan batas kata, karakter, durasi maksimal, tanda baca, dan jeda bicara (*pause*).
-- **Anti Kata Gantung**: Menghindari pemotongan ganggung di akhir baris (seperti `to`, `the`, `and`, `yang`, `di`, `untuk`).
+- **Anti Kata Gantung**: Menghindari pemotongan gantung di akhir baris (seperti `to`, `the`, `and`, `yang`, `di`, `untuk`).
 - **Cache Instan (`.words.json`)**: Hasil per-kata disimpan otomatis. Jika ingin mengubah gaya/panjang subtitle (misal dari 6 kata menjadi 3 kata), proses ulang selesai dalam **< 0.1 detik** tanpa transkripsi ulang.
 - **Siap Bahasa Inggris & Indonesia**: Default Bahasa Inggris (`--lang en`), tinggal tambah `--lang id` untuk Bahasa Indonesia atau `--lang auto` untuk deteksi otomatis.
 
@@ -14,32 +20,34 @@ Dioptimalkan khusus untuk **Apple Silicon (M1/M2/M3/M4)** menggunakan `mlx-whisp
 
 ## Cara Pakai Cepat
 
-Jalankan dari folder project menggunakan `uv run` (atau pasang global dengan `uv tool install -e .` agar perintah `subtitler` bisa dipanggil dari folder mana pun):
+### 1. Download Binary Siap Pakai (GitHub Releases)
+Unduh file sesuai OS & arsitektur dari halaman **Releases** (`macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64`, `windows-arm64`), ekstrak, lalu jalankan langsung:
 
 ```bash
-# 1. Default (Bahasa Inggris, preset 'editor': maks 6 kata / ~2.8 detik / 1 baris)
-uv run subtitler video.mp4
+# Default (Bahasa Inggris, preset 'editor': maks 6 kata / ~2.8 detik / 1 baris)
+./subtitler video.mp4
 
-# 2. Gaya Reels / TikTok / Shorts (1–3 kata, maks ~1.8 detik)
-uv run subtitler video.mp4 --preset short
+# Gaya Reels / TikTok / Shorts (1–3 kata, maks ~1.8 detik)
+./subtitler video.mp4 --preset short
 
-# 3. Bahasa Indonesia
-uv run subtitler video.mp4 --lang id
+# Bahasa Indonesia
+./subtitler video.mp4 --lang id
 
-# 4. Atur panjang suka-suka (otomatis instan jika sudah pernah ditranskripsi!)
-uv run subtitler video.mp4 --max-words 4 --max-duration 2.2 --max-chars 32
+# Atur panjang suka-suka (otomatis instan jika sudah pernah ditranskripsi!)
+./subtitler video.mp4 --max-words 4 --max-duration 2.2 --max-chars 32
 
-# 5. Tambah petunjuk ejaan nama brand / istilah teknis
-uv run subtitler video.mp4 --prompt "Cloudflare, Kubernetes, Antigravity"
+# Tambah petunjuk ejaan nama brand / istilah teknis
+./subtitler video.mp4 --prompt "Cloudflare, Kubernetes, Antigravity"
 
-# 6. Pakai model full Large-v3 4-bit untuk audio bising / logat berat
-uv run subtitler video.mp4 --model accurate
+# Pakai model akurasi ekstra
+./subtitler video.mp4 --model accurate
 ```
 
-### Pasang sebagai Perintah Global di Terminal (Opsional)
-Agar bisa langsung mengetik `subtitler video.mp4` dari folder mana saja di Mac:
+### 2. Jalankan dari Source (`uv`)
 ```bash
-uv tool install -e /Users/user/Desktop/subtitler
+uv run subtitler video.mp4
+# atau pasang sebagai perintah global:
+uv tool install -e .
 ```
 
 ---
@@ -54,9 +62,9 @@ uv tool install -e /Users/user/Desktop/subtitler
 
 ## Daftar Model (`subtitler --list-models`)
 
-| Alias | Repo HuggingFace | Kebutuhan RAM | Kegunaan |
-| :--- | :--- | :---: | :--- |
-| `turbo` *(default)* | `mlx-community/whisper-large-v3-turbo` | ~1.5 GB | Cepat & sangat akurat (Inggris & Indonesia) |
-| `accurate` | `mlx-community/whisper-large-v3-mlx-4bit` | ~1.1 GB | Akurasi ekstra untuk audio agak bising |
-| `english` | `mlx-community/distil-whisper-large-v3` | ~1.5 GB | Khusus Bahasa Inggris murni, sangat cepat |
-| `small` | `mlx-community/whisper-small-mlx` | ~0.5 GB | Draft cepat |
+| Alias | macOS Apple Silicon (MLX) | Linux / Windows (`whisper.cpp`) | Kegunaan |
+| :--- | :--- | :--- | :--- |
+| `turbo` *(default)* | `mlx-community/whisper-large-v3-turbo` | `large-v3-turbo` | Cepat & sangat akurat (Inggris + Indonesia) |
+| `accurate` | `mlx-community/whisper-large-v3-mlx-4bit` | `large-v3-q5_0` | Akurasi ekstra untuk audio agak bising |
+| `english` | `mlx-community/distil-whisper-large-v3` | `medium.en` | Khusus Bahasa Inggris murni |
+| `small` | `mlx-community/whisper-small-mlx` | `small` | Ringan (~500 MB RAM), draft cepat |

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import platform
+import sys
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -102,7 +104,23 @@ MODEL_ALIASES: dict[str, str] = {
     "small": "mlx-community/whisper-small-mlx",
 }
 
+WHISPERCPP_MODEL_ALIASES: dict[str, str] = {
+    "turbo": "large-v3-turbo",
+    "accurate": "large-v3-q5_0",
+    "english": "medium.en",
+    "small": "small",
+}
 
-def resolve_model_repo(model_name_or_repo: str) -> str:
+
+def detect_backend() -> str:
+    """Return 'mlx' on macOS Apple Silicon, otherwise 'whispercpp'."""
+    if sys.platform == "darwin" and platform.machine().lower() in ("arm64", "aarch64"):
+        return "mlx"
+    return "whispercpp"
+
+
+def resolve_model_repo(model_name_or_repo: str, backend: str | None = None) -> str:
+    active_backend = backend or detect_backend()
     key = model_name_or_repo.strip().lower()
-    return MODEL_ALIASES.get(key, model_name_or_repo.strip())
+    aliases = MODEL_ALIASES if active_backend == "mlx" else WHISPERCPP_MODEL_ALIASES
+    return aliases.get(key, model_name_or_repo.strip())

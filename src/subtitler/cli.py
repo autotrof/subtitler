@@ -16,8 +16,10 @@ from .exporter import export_subtitles, load_word_cache, save_word_cache
 from .models import (
     MODEL_ALIASES,
     PRESETS,
+    WHISPERCPP_MODEL_ALIASES,
     ChunkConfig,
     SubtitleCue,
+    detect_backend,
     resolve_model_repo,
 )
 from .transcriber import transcribe_media
@@ -67,21 +69,27 @@ def _print_presets_table() -> None:
 
 
 def _print_models_table() -> None:
-    table = Table(title="Daftar Model MLX (Apple Silicon)")
+    active_backend = detect_backend()
+    table = Table(
+        title=f"Daftar Model (Backend aktif di perangkat ini: {active_backend})"
+    )
     table.add_column("Alias", style="green bold")
-    table.add_column("HuggingFace Repo")
-    table.add_column("Catatan (M1 8GB)")
+    table.add_column("macOS Apple Silicon (MLX)")
+    table.add_column("Linux / Windows (whisper.cpp)")
+    table.add_column("Catatan")
 
     notes = {
-        "turbo": "Default terbaik (~1.5 GB RAM). Cepat & akurat (Inggris + Indonesia).",
-        "accurate": "Full Large-v3 4-bit (~1.1 GB RAM). Cocok untuk audio bising / logat berat.",
-        "english": "Khusus Bahasa Inggris murni, sangat cepat.",
+        "turbo": "Default terbaik. Cepat & akurat (Inggris + Indonesia).",
+        "accurate": "Akurasi ekstra untuk audio bising / logat berat.",
+        "english": "Khusus Bahasa Inggris murni.",
         "small": "Ringan (~500 MB RAM), cocok untuk draft cepat.",
     }
-    for alias, repo in MODEL_ALIASES.items():
+    for alias, mlx_repo in MODEL_ALIASES.items():
+        cpp_model = WHISPERCPP_MODEL_ALIASES.get(alias, alias)
         table.add_row(
             f"{alias}{' *' if alias == 'turbo' else ''}",
-            repo,
+            mlx_repo,
+            cpp_model,
             notes.get(alias, ""),
         )
     console.print(table)
@@ -154,6 +162,7 @@ def _print_summary(
     language: str,
     elapsed: float,
     used_cache: bool,
+    backend: str = "mlx",
 ) -> None:
     if not cues:
         console.print(
@@ -167,7 +176,11 @@ def _print_summary(
     max_dur = max(durations)
     avg_words = sum(word_counts) / len(word_counts)
 
-    mode_str = "Cache Instan ⚡" if used_cache else f"MLX Transcribe ({elapsed:.1f}s)"
+    mode_str = (
+        "Cache Instan ⚡"
+        if used_cache
+        else f"Transcribe [{backend}] ({elapsed:.1f}s)"
+    )
     summary = (
         f"[bold green]✓ Selesai![/bold green] Output: [bold]{output_path}[/bold]\n"
         f"• Mode      : {mode_str} | Bahasa: [cyan]{language}[/cyan]\n"
@@ -196,7 +209,8 @@ def _process_single_file(
         raise typer.Exit(code=1)
 
     t0 = time.perf_counter()
-    model_repo = resolve_model_repo(model)
+    backend = detect_backend()
+    model_repo = resolve_model_repo(model, backend=backend)
     is_json_input = input_path.name.endswith(".json")
 
     if is_json_input:
@@ -227,10 +241,10 @@ def _process_single_file(
         if not used_cache:
             console.print(
                 f"[bold blue]🎙 Memproses:[/bold blue] {input_path.name} "
-                f"[dim](model: {model_repo}, bahasa: {lang})[/dim]"
+                f"[dim](backend: {backend}, model: {model_repo}, bahasa: {lang})[/dim]"
             )
             console.print(
-                "[dim]Catatan: Saat pertama kali memakai model baru, model akan diunduh otomatis oleh HuggingFace.[/dim]"
+                "[dim]Catatan: Saat pertama kali memakai model baru, model akan diunduh otomatis secara lokal.[/dim]"
             )
             try:
                 res = transcribe_media(
@@ -268,7 +282,7 @@ def _process_single_file(
     export_subtitles(cues, out_path, fmt)
     elapsed = time.perf_counter() - t0
 
-    _print_summary(cues, out_path, detected_lang, elapsed, used_cache)
+    _print_summary(cues, out_path, detected_lang, elapsed, used_cache, backend=backend)
 
     if preview > 0 and cues:
         preview_table = Table(title=f"Preview {min(preview, len(cues))} Subtitle Pertama")
